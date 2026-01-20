@@ -1,0 +1,267 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Play, RotateCcw, CheckCircle, Eye, Activity } from 'lucide-react';
+
+const SerialColorExperiment = () => {
+  // ---------------- State Management ----------------
+  const [phase, setPhase] = useState('intro'); // intro, showing, input, feedback
+  const [sequence, setSequence] = useState([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [userHue, setUserHue] = useState(180); // Default slider position
+  const [targetMean, setTargetMean] = useState(0);
+  const [trialsCount, setTrialsCount] = useState(0);
+  const [history, setHistory] = useState([]);
+
+  // ---------------- Configuration ----------------
+  const ITEM_DURATION = 600; // ms per item
+  const ISI = 100; // Inter-stimulus interval (blank screen)
+  const ITEM_COUNT = 8;
+  const VARIANCE = 40; // Range of hue variation
+
+  // ---------------- Helpers ----------------
+  // Generate a random hue sequence centered around a random base
+  const generateSequence = () => {
+    // Pick a random base hue (avoiding edges of 0/360 to simplify math)
+    const baseHue = Math.floor(Math.random() * 200) + 80; 
+    
+    const newSeq = [];
+    let sum = 0;
+
+    for (let i = 0; i < ITEM_COUNT; i++) {
+      // Create variation centered on baseHue
+      // We use a normal-ish distribution or uniform within range
+      const offset = (Math.random() - 0.5) * VARIANCE * 2;
+      const hue = baseHue + offset;
+      newSeq.push(hue);
+      sum += hue;
+    }
+
+    setSequence(newSeq);
+    setTargetMean(sum / ITEM_COUNT);
+    // Set initial slider value somewhat near the answer to avoid scrolling too far, 
+    // but add noise so it's not a giveaway
+    setUserHue(baseHue + (Math.random() - 0.5) * 100); 
+    setCurrentIndex(0);
+    setPhase('showing');
+  };
+
+  // ---------------- Effects ----------------
+  // Handle the serial presentation loop
+  useEffect(() => {
+    if (phase === 'showing') {
+      if (currentIndex < sequence.length) {
+        // Show item
+        const timer = setTimeout(() => {
+          // Add a brief blank gap (ISI) if needed, or just switch
+          // For this demo, we verify if we want ISI. Let's do a simple switch.
+          setCurrentIndex(prev => prev + 1);
+        }, ITEM_DURATION);
+        return () => clearTimeout(timer);
+      } else {
+        // End of sequence
+        setTimeout(() => {
+          setPhase('input');
+        }, 500);
+      }
+    }
+  }, [phase, currentIndex, sequence]);
+
+  // ---------------- Handlers ----------------
+  const handleSubmit = () => {
+    const error = Math.abs(userHue - targetMean);
+    
+    // Store history
+    setHistory([...history, {
+      trial: trialsCount + 1,
+      target: targetMean,
+      response: userHue,
+      error: error
+    }]);
+
+    setTrialsCount(prev => prev + 1);
+    setPhase('feedback');
+  };
+
+  const handleNextTrial = () => {
+    generateSequence();
+  };
+
+  // ---------------- Render Helpers ----------------
+  // Render a circle with specific hue
+  const ColorCircle = ({ hue, size = "w-32 h-32", label }) => (
+    <div className="flex flex-col items-center gap-2">
+      <div 
+        className={`${size} rounded-full shadow-lg transition-colors duration-200 border-4 border-white`}
+        style={{ backgroundColor: `hsl(${hue}, 70%, 50%)` }}
+      />
+      {label && <span className="text-sm text-gray-500 font-medium">{label}</span>}
+    </div>
+  );
+
+  // ---------------- Components ----------------
+
+  // 1. Intro Screen
+  if (phase === 'intro') {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-6 text-center font-sans">
+        <div className="bg-white p-8 rounded-2xl shadow-xl max-w-lg w-full">
+          <div className="bg-blue-100 p-4 rounded-full mb-6 w-20 h-20 flex items-center justify-center mx-auto">
+            <Eye className="w-10 h-10 text-blue-600" />
+          </div>
+          <h1 className="text-2xl font-bold text-gray-800 mb-4">序列颜色平均实验</h1>
+          <p className="text-gray-600 mb-6 text-left leading-relaxed">
+            在这个实验中，你将体验大脑的<b>“集合知觉”</b>能力。
+            <br/><br/>
+            <b>任务流程：</b>
+            <br/>
+            1. 屏幕将依次闪现 <b>{ITEM_COUNT} 个</b>不同颜色的圆圈。
+            <br/>
+            2. 请不要试图记忆单个颜色，而是感受它们的<b>平均颜色</b>。
+            <br/>
+            3. 序列结束后，拖动滑块选出你认为的平均色。
+          </p>
+          <button 
+            onClick={() => generateSequence()}
+            className="flex items-center justify-center w-full gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg transition-all transform active:scale-95"
+          >
+            <Play size={20} />
+            开始实验
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 2. Presentation Screen
+  if (phase === 'showing') {
+    const isFinished = currentIndex >= sequence.length;
+    
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen bg-gray-900 cursor-none">
+        {/* Progress Bar */}
+        <div className="absolute top-10 w-64 h-2 bg-gray-700 rounded-full overflow-hidden">
+          <div 
+            className="h-full bg-blue-500 transition-all duration-300"
+            style={{ width: `${(currentIndex / ITEM_COUNT) * 100}%` }}
+          />
+        </div>
+
+        {/* Stimulus */}
+        {!isFinished ? (
+          <div 
+            className="w-64 h-64 rounded-full shadow-2xl transition-colors duration-100" // Fast transition for serial effect
+            style={{ backgroundColor: `hsl(${sequence[currentIndex]}, 70%, 50%)` }}
+          />
+        ) : (
+          <div className="text-white text-xl animate-pulse">请准备作答...</div>
+        )}
+      </div>
+    );
+  }
+
+  // 3. Input Screen
+  if (phase === 'input') {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-6">
+        <div className="bg-white p-8 rounded-2xl shadow-xl max-w-lg w-full text-center">
+          <h2 className="text-xl font-bold text-gray-800 mb-8">刚才那组颜色的“平均值”是什么？</h2>
+          
+          {/* User Preview */}
+          <div className="flex justify-center mb-8">
+            <ColorCircle hue={userHue} size="w-40 h-40" />
+          </div>
+
+          {/* Slider */}
+          <div className="mb-8">
+            <input 
+              type="range" 
+              min={targetMean - 60} 
+              max={targetMean + 60} 
+              step="1"
+              value={userHue} 
+              onChange={(e) => setUserHue(Number(e.target.value))}
+              className="w-full h-4 rounded-lg appearance-none cursor-pointer"
+              style={{
+                background: `linear-gradient(to right, 
+                  hsl(${targetMean - 60}, 70%, 50%), 
+                  hsl(${targetMean}, 70%, 50%), 
+                  hsl(${targetMean + 60}, 70%, 50%))`
+              }}
+            />
+            <p className="text-sm text-gray-400 mt-2">左右拖动滑块调整颜色</p>
+          </div>
+
+          <button 
+            onClick={handleSubmit}
+            className="flex items-center justify-center w-full gap-2 bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-6 rounded-lg transition-all"
+          >
+            <CheckCircle size={20} />
+            确认提交
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 4. Feedback Screen
+  if (phase === 'feedback') {
+    const error = Math.abs(userHue - targetMean);
+    let message = "";
+    if (error < 5) message = "太惊人了！精准的大脑！";
+    else if (error < 15) message = "非常接近！知觉平均生效了。";
+    else if (error < 30) message = "还可以，偏差在正常范围内。";
+    else message = "偏差较大，可能受到了个别鲜艳颜色的干扰。";
+
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 p-6">
+        <div className="bg-white p-8 rounded-2xl shadow-xl max-w-2xl w-full">
+          <div className="flex items-center gap-2 mb-6">
+            <Activity className="text-blue-500" />
+            <h2 className="text-xl font-bold text-gray-800">实验结果反馈</h2>
+          </div>
+
+          <div className="flex flex-col md:flex-row justify-around items-center gap-8 mb-8 bg-gray-50 p-6 rounded-xl border border-gray-200">
+            <ColorCircle hue={targetMean} label="真实平均值" />
+            <div className="text-2xl font-bold text-gray-400">VS</div>
+            <ColorCircle hue={userHue} label="你的感知" />
+          </div>
+
+          <div className="bg-blue-50 p-4 rounded-lg border-l-4 border-blue-500 mb-6">
+            <p className="font-bold text-blue-900 mb-1">{message}</p>
+            <p className="text-blue-700 text-sm">
+              你的偏差值: {error.toFixed(1)} (数值越小越准)
+            </p>
+          </div>
+
+          <div className="text-sm text-gray-600 mb-8 space-y-2">
+            <p><strong>科学解析：</strong></p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>
+                 虽然你很难回忆起序列中第3个或第5个颜色具体是什么，但你依然能相当准确地判断出大概的平均色。
+              </li>
+              <li>
+                 这就是<b>“序列集成 (Serial Integration)”</b>。你的大脑像一个滑动窗口，将过去几秒的信息压缩成了一个“统计摘要”。
+              </li>
+              <li>
+                 如果你做了很多次，可能会发现上一轮的颜色会影响下一轮的判断（这就是先验的作用）。
+              </li>
+            </ul>
+          </div>
+
+          <div className="flex gap-4">
+             <button 
+              onClick={handleNextTrial}
+              className="flex-1 flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-6 rounded-lg transition-all"
+            >
+              <RotateCcw size={20} />
+              再试一次
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+};
+
+export default SerialColorExperiment;
